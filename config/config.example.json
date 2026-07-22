@@ -1,0 +1,22 @@
+{
+  "discord": {
+    "bot_token": "",
+    "guild_id": null,
+    "voice_channel_id": null
+  },
+  "audio": {
+    "input_sample_rate": 48000,
+    "target_sample_rate": 16000,
+    "channels_in": 2,
+    "vad_aggressiveness": 2,
+    "silence_ms_to_end_utterance": 700,
+    "min_utterance_ms": 250
+  },
+  "stt": {
+    "model_size": "base",
+    "device": "cpu",
+    "compute_type": "int8",
+    "language": "vi",
+    "debug_utterances_enabled": true
+  }
+}

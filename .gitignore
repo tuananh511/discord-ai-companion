@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# uv
+.uv/
+
+# Config chứa secret - KHÔNG commit
+config/config.json
+
+# Debug artifacts
+debug_utterances/
+
+# OS
+.DS_Store
+Thumbs.db
+project_memory.md

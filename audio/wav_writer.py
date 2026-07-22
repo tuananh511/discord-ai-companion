@@ -1,6 +1,5 @@
-"""Chỉ dùng để debug P1: nghe lại xem VAD cắt utterance có đúng không.
-Sẽ bỏ/tắt khi P2 (STT) nối vào — lúc đó AudioChunkEvent đi thẳng vào STT
-thay vì ghi ra đĩa.
+"""Ghi debug audio ra wav: nghe lại xem VAD cắt utterance có đúng không.
+Từ P2, mỗi wav sẽ có 1 file .txt transcript đi kèm (xem stt/debug.py).
 """
 from __future__ import annotations
 

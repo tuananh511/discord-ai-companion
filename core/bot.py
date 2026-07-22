@@ -10,6 +10,10 @@ from audio.events import AudioChunkEvent
 from audio.wav_writer import save_debug_wav
 from config.loader import AppConfig
 from core.voice_manager import VoiceManager
+from llm.debug import save_debug_response
+from llm.events import LLMResponseEvent
+from llm.gemini_client import GeminiClient
+from llm.service import LLMService
 from stt.debug import save_debug_transcript
 from stt.events import TranscriptEvent
 from stt.service import STTService
@@ -20,9 +24,9 @@ DEBUG_WAV_DIR = "debug_utterances"
 
 
 class AiriBot(discord.Bot):
-    """P2 scope: join/leave voice, nhận audio theo utterance, chạy STT.
-    Chưa nói chuyện được — LLM/TTS là P3/P4. TranscriptEvent hiện chỉ
-    log ra, chưa có Conversation Manager tiêu thụ (đó là P5).
+    """P3 scope: join/leave voice, nhận audio theo utterance, chạy STT, rồi
+    gọi Gemini cho mọi transcript không rỗng (verify roundtrip, CHƯA có
+    Decision Engine — đó là P5). Chưa nói ra được voice — TTS là P4.
     """
 
     def __init__(self, config: AppConfig) -> None:
@@ -34,8 +38,10 @@ class AiriBot(discord.Bot):
         self.config = config
         self.utterance_queue: asyncio.Queue[AudioChunkEvent] = asyncio.Queue()
         self.transcript_queue: asyncio.Queue[TranscriptEvent] = asyncio.Queue()
+        self.llm_response_queue: asyncio.Queue[LLMResponseEvent] = asyncio.Queue()
         self.voice_manager: VoiceManager | None = None
         self.stt_service: STTService | None = None
+        self.llm_service: LLMService | None = None
 
     async def setup_hook(self) -> None:
         loop = asyncio.get_running_loop()
@@ -51,6 +57,7 @@ class AiriBot(discord.Bot):
         self.stt_service = STTService(
             self.config.stt, loop, get_speaker_name=self._get_speaker_name
         )
+        self.llm_service = LLMService(GeminiClient(self.config.llm))
         self.loop.create_task(self._consume_utterances())
 
     def _get_speaker_name(self, speaker_id: int) -> str:
@@ -60,12 +67,16 @@ class AiriBot(discord.Bot):
         return str(speaker_id)
 
     async def _consume_utterances(self) -> None:
-        """Pipeline P2: AudioChunkEvent (từ /audio) -> STT -> TranscriptEvent.
+        """Pipeline P3: AudioChunkEvent -> STT -> TranscriptEvent -> Gemini
+        -> LLMResponseEvent.
 
-        TranscriptEvent hiện chỉ được đẩy vào transcript_queue + log; P5
-        (Conversation Manager) sẽ là bên consume thật.
+        Gọi LLM cho MỌI transcript không rỗng — đây chỉ là verify roundtrip,
+        chưa phải logic "có nên trả lời" thật (Decision Engine ở P5).
+        LLMResponseEvent hiện chỉ log + ghi debug; P4 (TTS) sẽ là bên tiêu
+        thụ thật để phát ra voice.
         """
         assert self.stt_service is not None
+        assert self.llm_service is not None
         debug_dir = Path(DEBUG_WAV_DIR)
         while True:
             audio_event = await self.utterance_queue.get()
@@ -79,6 +90,20 @@ class AiriBot(discord.Bot):
                 save_debug_transcript(transcript, debug_dir)
 
             await self.transcript_queue.put(transcript)
+
+            if not transcript.text:
+                continue
+
+            try:
+                response = await self.llm_service.process(transcript)
+            except Exception:
+                logger.exception("Gemini call thất bại cho transcript: %s", transcript.text)
+                continue
+
+            if self.config.llm.debug_responses_enabled:
+                save_debug_response(response, debug_dir)
+
+            await self.llm_response_queue.put(response)
 
     async def on_ready(self) -> None:
         logger.info("Airi đã online: %s", self.user)

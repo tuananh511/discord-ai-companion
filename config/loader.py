@@ -40,10 +40,19 @@ class STTConfig:
 
 
 @dataclass
+class LLMConfig:
+    # Theo Cost Strategy đã chốt ở P0: Gemini Flash làm mặc định (rẻ, đủ nhanh).
+    api_key: str = ""
+    model: str = "gemini-2.0-flash"
+    debug_responses_enabled: bool = True
+
+
+@dataclass
 class AppConfig:
     discord: DiscordConfig
     audio: AudioConfig
     stt: STTConfig
+    llm: LLMConfig
 
 
 def load_config(path: Path | None = None) -> AppConfig:
@@ -62,4 +71,5 @@ def load_config(path: Path | None = None) -> AppConfig:
         discord=DiscordConfig(**raw.get("discord", {})),
         audio=AudioConfig(**raw.get("audio", {})),
         stt=STTConfig(**raw.get("stt", {})),
+        llm=LLMConfig(**raw.get("llm", {})),
     )

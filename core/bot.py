@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from pathlib import Path
 
 import discord
@@ -9,6 +10,9 @@ import discord
 from audio.events import AudioChunkEvent
 from audio.wav_writer import save_debug_wav
 from config.loader import AppConfig
+from conversation.buffer import ConversationBuffer
+from conversation.decision_engine import DecisionEngine
+from conversation.manager import ConversationManager
 from core.voice_manager import VoiceManager
 from llm.debug import save_debug_response
 from llm.events import LLMResponseEvent
@@ -17,6 +21,8 @@ from llm.service import LLMService
 from stt.debug import save_debug_transcript
 from stt.events import TranscriptEvent
 from stt.service import STTService
+from tts.edge_tts_client import EdgeTTSClient
+from tts.service import TTSService
 
 logger = logging.getLogger("airi.core")
 
@@ -24,9 +30,12 @@ DEBUG_WAV_DIR = "debug_utterances"
 
 
 class AiriBot(discord.Bot):
-    """P3 scope: join/leave voice, nhận audio theo utterance, chạy STT, rồi
-    gọi Gemini cho mọi transcript không rỗng (verify roundtrip, CHƯA có
-    Decision Engine — đó là P5). Chưa nói ra được voice — TTS là P4.
+    """P5 scope: join/leave voice, nhận audio theo utterance, chạy STT, đưa
+    qua Conversation Manager (buffer hội thoại + Decision Engine — quyết
+    định có nên trả lời không, KHÔNG còn gọi Gemini cho mọi câu như P3/P4
+    nữa), rồi nếu quyết định trả lời: gọi Gemini, tổng hợp giọng bằng
+    edge-tts, phát ra voice channel. Sequential, chưa hỗ trợ ngắt lời/
+    barge-in (để P9).
     """
 
     def __init__(self, config: AppConfig) -> None:
@@ -42,6 +51,8 @@ class AiriBot(discord.Bot):
         self.voice_manager: VoiceManager | None = None
         self.stt_service: STTService | None = None
         self.llm_service: LLMService | None = None
+        self.tts_service: TTSService | None = None
+        self.conversation_manager: ConversationManager | None = None
 
     async def setup_hook(self) -> None:
         loop = asyncio.get_running_loop()
@@ -58,7 +69,19 @@ class AiriBot(discord.Bot):
             self.config.stt, loop, get_speaker_name=self._get_speaker_name
         )
         self.llm_service = LLMService(GeminiClient(self.config.llm))
+        self.conversation_manager = ConversationManager(
+            self.llm_service,
+            ConversationBuffer(
+                self.config.conversation.bot_name,
+                self.config.conversation.buffer_max_turns,
+            ),
+            DecisionEngine(self.config.conversation),
+        )
+        self.tts_service = TTSService(
+            EdgeTTSClient(self.config.tts), Path(DEBUG_WAV_DIR)
+        )
         self.loop.create_task(self._consume_utterances())
+        self.loop.create_task(self._consume_llm_responses())
 
     def _get_speaker_name(self, speaker_id: int) -> str:
         user = self.get_user(speaker_id)
@@ -67,16 +90,18 @@ class AiriBot(discord.Bot):
         return str(speaker_id)
 
     async def _consume_utterances(self) -> None:
-        """Pipeline P3: AudioChunkEvent -> STT -> TranscriptEvent -> Gemini
-        -> LLMResponseEvent.
+        """Pipeline P5: AudioChunkEvent -> STT -> TranscriptEvent ->
+        Conversation Manager (buffer + Decision Engine) -> [nếu quyết định
+        trả lời] Gemini -> LLMResponseEvent.
 
-        Gọi LLM cho MỌI transcript không rỗng — đây chỉ là verify roundtrip,
-        chưa phải logic "có nên trả lời" thật (Decision Engine ở P5).
-        LLMResponseEvent hiện chỉ log + ghi debug; P4 (TTS) sẽ là bên tiêu
-        thụ thật để phát ra voice.
+        Conversation Manager tự quyết định có nên trả lời không (trả về
+        None nếu không) — không còn gọi Gemini cho mọi transcript như
+        P3/P4 nữa. LLMResponseEvent (khi có) được đẩy vào llm_response_queue,
+        tiêu thụ bởi _consume_llm_responses() (P4) để tổng hợp giọng + phát
+        ra voice.
         """
         assert self.stt_service is not None
-        assert self.llm_service is not None
+        assert self.conversation_manager is not None
         debug_dir = Path(DEBUG_WAV_DIR)
         while True:
             audio_event = await self.utterance_queue.get()
@@ -95,15 +120,50 @@ class AiriBot(discord.Bot):
                 continue
 
             try:
-                response = await self.llm_service.process(transcript)
+                response = await self.conversation_manager.process(transcript)
             except Exception:
                 logger.exception("Gemini call thất bại cho transcript: %s", transcript.text)
+                continue
+
+            if response is None:
+                # Decision Engine quyết định không trả lời câu này.
                 continue
 
             if self.config.llm.debug_responses_enabled:
                 save_debug_response(response, debug_dir)
 
             await self.llm_response_queue.put(response)
+
+    async def _consume_llm_responses(self) -> None:
+        """Pipeline P4: LLMResponseEvent -> TTS (edge-tts) -> speak ra voice.
+
+        Task riêng, tách khỏi _consume_utterances (đúng kiến trúc event-based
+        đã chốt ở P0: module giao tiếp qua queue, không gọi thẳng nhau).
+        Tuần tự — chờ 1 câu phát xong mới tổng hợp/phát câu tiếp theo, chưa
+        có barge-in (P5/P9). Lỗi TTS hoặc phát audio được catch + log,
+        không crash cả pipeline (cùng cách xử lý lỗi như Gemini ở P3).
+        """
+        assert self.tts_service is not None
+        while True:
+            response = await self.llm_response_queue.get()
+
+            try:
+                speech = await self.tts_service.synthesize(response)
+            except Exception:
+                logger.exception("TTS thất bại cho response: %s", response.text)
+                continue
+
+            assert self.voice_manager is not None
+            try:
+                await self.voice_manager.speak(speech.audio_path)
+            except Exception:
+                logger.exception("Phát audio thất bại: %s", speech.audio_path)
+            finally:
+                if not self.config.tts.debug_audio_enabled:
+                    try:
+                        os.remove(speech.audio_path)
+                    except OSError:
+                        pass
 
     async def on_ready(self) -> None:
         logger.info("Airi đã online: %s", self.user)

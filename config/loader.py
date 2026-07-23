@@ -48,11 +48,37 @@ class LLMConfig:
 
 
 @dataclass
+class TTSConfig:
+    # Theo quyết định P4: edge-tts, giọng nữ tiếng Việt mặc định.
+    # Đổi voice qua config.json, không cần sửa code (cùng tinh thần STT/LLM).
+    voice: str = "vi-VN-HoaiMyNeural"
+    rate: str = "+0%"
+    pitch: str = "+0Hz"
+    # True: giữ lại file audio đã tổng hợp trong debug_utterances/ để nghe lại.
+    # False: xoá ngay sau khi phát xong (production).
+    debug_audio_enabled: bool = True
+
+
+@dataclass
+class ConversationConfig:
+    # Theo quyết định P5: bot_name dùng để Decision Engine phát hiện mention,
+    # đồng thời dùng làm nhãn "người nói" của Airi trong ConversationBuffer.
+    bot_name: str = "Airi"
+    buffer_max_turns: int = 20
+    cooldown_seconds: float = 15.0
+    # Xác suất chime-in ngẫu nhiên khi KHÔNG được gọi tên (mỗi transcript
+    # không rỗng, sau khi qua cooldown). Thấp vì Non-goal "AI luôn luôn trả lời".
+    chime_in_probability: float = 0.05
+
+
+@dataclass
 class AppConfig:
     discord: DiscordConfig
     audio: AudioConfig
     stt: STTConfig
     llm: LLMConfig
+    tts: TTSConfig
+    conversation: ConversationConfig
 
 
 def load_config(path: Path | None = None) -> AppConfig:
@@ -72,4 +98,6 @@ def load_config(path: Path | None = None) -> AppConfig:
         audio=AudioConfig(**raw.get("audio", {})),
         stt=STTConfig(**raw.get("stt", {})),
         llm=LLMConfig(**raw.get("llm", {})),
+        tts=TTSConfig(**raw.get("tts", {})),
+        conversation=ConversationConfig(**raw.get("conversation", {})),
     )

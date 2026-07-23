@@ -23,5 +23,17 @@
     "api_key": "",
     "model": "gemini-2.0-flash",
     "debug_responses_enabled": true
+  },
+  "tts": {
+    "voice": "vi-VN-HoaiMyNeural",
+    "rate": "+0%",
+    "pitch": "+0Hz",
+    "debug_audio_enabled": true
+  },
+  "conversation": {
+    "bot_name": "Airi",
+    "buffer_max_turns": 20,
+    "cooldown_seconds": 15.0,
+    "chime_in_probability": 0.05
   }
 }

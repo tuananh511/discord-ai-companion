@@ -54,7 +54,15 @@ class AiriBot(discord.Bot):
         self.tts_service: TTSService | None = None
         self.conversation_manager: ConversationManager | None = None
 
-    async def setup_hook(self) -> None:
+    async def start(self, token: str, *, reconnect: bool = True) -> None:  # type: ignore[override]
+        # py-cord (khác discord.py) KHÔNG có hook `setup_hook` — nó không
+        # bao giờ được framework tự gọi. Phải tự override start() để chạy
+        # init trước khi login+connect, giữ đúng ý định ban đầu (services
+        # sẵn sàng trước khi nhận event/command).
+        await self._airi_setup()
+        await super().start(token, reconnect=reconnect)
+
+    async def _airi_setup(self) -> None:
         loop = asyncio.get_running_loop()
 
         def on_utterance(event: AudioChunkEvent) -> None:
@@ -177,12 +185,17 @@ def build_bot(config: AppConfig) -> AiriBot:
         if ctx.author.voice is None or ctx.author.voice.channel is None:
             await ctx.respond("Bạn cần đang ở trong 1 voice channel trước.")
             return
+        # channel.connect() (voice websocket + UDP handshake) thường mất
+        # >3s, vượt quá thời gian Discord cho phép ack 1 interaction ->
+        # phải defer() ngay để tránh báo "The application did not respond".
+        await ctx.defer()
         assert bot.voice_manager is not None
         await bot.voice_manager.join(ctx.author.voice.channel)
         await ctx.respond(f"Đã join {ctx.author.voice.channel.name}.")
 
     @bot.command(description="Airi rời voice channel")
     async def leave(ctx: discord.ApplicationContext) -> None:
+        await ctx.defer()
         assert bot.voice_manager is not None
         await bot.voice_manager.leave()
         await ctx.respond("Đã leave voice.")

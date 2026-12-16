@@ -5,6 +5,33 @@ word, lắng nghe cuộc hội thoại, thỉnh thoảng chen vào khi phù hợ
 
 Xem chi tiết vision/kiến trúc/roadmap trong [`project_memory.md`](./project_memory.md).
 
+> **⚠️ Dự án đã được lưu trữ (archived) từ tháng 12/2026.** Tác giả không
+> phát triển tiếp. Bạn cứ thoải mái fork và làm tiếp theo giấy phép MIT.
+
+## Dành cho người làm tiếp
+
+Những việc còn dang dở (thông tin tính đến 16/12/2026):
+
+- **Chưa nghe được giọng người dùng.** py-cord 2.8.1 không nhận audio qua mã
+  hoá DAVE của Discord. Bản sửa ([PR #3159](https://github.com/Pycord-Development/pycord/pull/3159))
+  đã vào `master` (commit `9f7dd165`) nhưng mình chưa thấy trên PyPI.
+  Có thể thử ghim commit đó, rồi sửa `audio/sink.py` theo API Sink mới.
+  Chưa được thử với dự án này.
+- **Model Gemini** mặc định đã đổi sang `gemini-3.5-flash-lite` vì
+  `gemini-2.0-flash` đã bị tắt. Chưa chạy thử. Nếu đã có `config/config.json`
+  thì cần tự sửa trong đó.
+- **P6–P9** (tính cách, bộ nhớ, giao diện, trau chuốt) chưa bắt đầu.
+
+## Lưu ý về quyền riêng tư
+
+- Với gói miễn phí của Gemini API, Google có thể dùng nội dung gửi lên để cải
+  thiện sản phẩm. Hãy đọc điều khoản hiện hành trước khi dùng.
+- Câu trả lời của bot được gửi tới Microsoft để tổng hợp giọng (edge-tts).
+- Các cờ `debug_*` trong `config.example.json` đang bật, nên transcript và
+  audio được ghi vào `debug_utterances/`. Đặt thành `false` nếu không cần,
+  và báo cho mọi người trong voice biết bot đang nghe.
+- Muốn riêng tư hơn: có thể thay Gemini bằng model chạy local (ví dụ Ollama).
+
 ## Trạng thái hiện tại
 
 - **P0 — Architecture:** ✅ Xong (Python-only, asyncio, event-based modules, config.json, faster-whisper)
@@ -85,3 +112,7 @@ gui/                     desktop launcher (P8)
 - Speak less, speak better
 - Cost thấp, local-first, modular
 - Không phải trợ lý kiểu Siri — mục tiêu là "trong voice có thêm một người"
+
+## Giấy phép
+
+[MIT](./LICENSE)

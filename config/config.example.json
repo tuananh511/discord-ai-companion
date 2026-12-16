@@ -21,7 +21,7 @@
   },
   "llm": {
     "api_key": "",
-    "model": "gemini-2.0-flash",
+    "model": "gemini-3.5-flash-lite",
     "debug_responses_enabled": true
   },
   "tts": {

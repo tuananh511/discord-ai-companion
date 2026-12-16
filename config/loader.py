@@ -43,7 +43,7 @@ class STTConfig:
 class LLMConfig:
     # Theo Cost Strategy đã chốt ở P0: Gemini Flash làm mặc định (rẻ, đủ nhanh).
     api_key: str = ""
-    model: str = "gemini-2.0-flash"
+    model: str = "gemini-3.5-flash-lite"
     debug_responses_enabled: bool = True
 
 
